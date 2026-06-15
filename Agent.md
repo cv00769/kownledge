@@ -311,10 +311,13 @@ def web_search(query: str) -> str:
     """模拟网络搜索：关键词模糊匹配"""
     print(f"   🛠️ 【真实执行工具】web_search，参数：{query}")
 
-    if "北京" in query and "意大利餐厅" in query and "4.5" in query:
-        result = "搜索结果：1. Bottega 意库（评分4.7） 2. 安妮意大利餐厅（评分4.6）"
+    # 北京意大利餐厅搜索（支持任意评分要求）
+    if "北京" in query and "意大利餐厅" in query:
+        result = "搜索结果：1. Bottega 意库（评分4.7） 2. 安妮意大利餐厅（评分4.6） 3. 萨莉亚（评分4.2）"
     elif "Bottega" in query and ("地址" in query or "招牌菜" in query):
         result = "Bottega 意库：地址在朝阳区三里屯路19号，招牌菜是黑松露披萨、手工提拉米苏"
+    elif "安妮" in query and ("地址" in query or "招牌菜" in query):
+        result = "安妮意大利餐厅：地址在朝阳区三里屯路11号，招牌菜是意式肉酱面、经典玛格丽特披萨"
     else:
         result = f"搜索到关于「{query}」的相关信息：未找到精准结果"
 
@@ -453,7 +456,7 @@ if __name__ == "__main__":
     llm = LLM()
     agent = ReActAgent(llm, TOOLS, TOOLS_DESC)
 
-    query1 = "帮我在北京找一家评分高于4.5的意大利餐厅，给出地址和招牌菜"
+    query1 = "帮我在北京找一家评分高于4.0的意大利餐厅，给出地址和招牌菜"
     agent.run(query1)
 ```
 
@@ -531,14 +534,14 @@ def web_search(query: str) -> str:
     """模拟网络搜索：关键词模糊匹配"""
     print(f"   🛠️ 【真实执行工具】web_search，参数：{query}")
     
-    if "北京" in query and "意大利餐厅" in query and "4.5" in query:
+    if "北京" in query and "意大利餐厅" in query:
         result = "搜索结果：1. Bottega 意库（评分4.7） 2. 安妮意大利餐厅（评分4.6）"
     elif "Bottega" in query and ("地址" in query or "招牌菜" in query):
         result = "Bottega 意库：地址在朝阳区三里屯路19号，招牌菜是黑松露披萨、手工提拉米苏"
     else:
         result = f"搜索到关于「{query}」的相关信息：未找到精准结果"
     
-    print(f"   📋 【工具真实返回】{result}")
+    print(f"   📋 【工具真实返回】{result}") 
     return result
 ```
 
@@ -566,7 +569,7 @@ TOOLS_DESC = """
 
 ------
 
-#### 四、ReActAgent 类：完整闭环核心
+#### 四、ReAct Agent 类：完整闭环核心
 
 这是整份代码最重要的部分，对应「感知 - 记忆 - 规划 - 行动 - 反思」的完整循环。
 
