@@ -72,20 +72,12 @@ before_script:
 2. 在 CI 中配置拉取 LFS 文件（如需）：
 
    ```yaml
-before_script:
+   before_script:
      - git lfs pull  # 仅拉取当前构建需要的LFS文件
 ```
-
-
-
 **效果**：纯代码部分的拉取时间会大幅减少，大文件仅在需要时才下载。
-
 ### 4. 稀疏检出（Sparse Checkout）
-
 如果流水线仅需要仓库中的部分目录（如`src/`、`docs/`），可配置只拉取必要文件，忽略无关目录。
-
-
-
 **配置方法**：
 
 ```yaml

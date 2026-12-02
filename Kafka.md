@@ -1,5 +1,318 @@
 # Kafka
 
+## Kafka 基础概念
+
+### 一、Kafka 简介
+
+Kafka 是 Apache 软件基金会开发的**分布式事件流平台**，主要用于：
+- **消息队列**：实现异步通信和解耦
+- **流处理平台**：支持实时数据管道和流处理应用
+- **事件源**：存储和回放事件流
+
+**核心特点**：
+- 高吞吐量：单节点可达百万级消息/秒
+- 持久化：将消息存储到磁盘，支持数据重放
+- 分布式：数据分布在多个节点，支持副本机制
+- 可扩展：支持动态扩展 Broker 节点
+
+---
+
+### 二、核心概念
+
+| 概念 | 说明 |
+|------|------|
+| **Broker** | Kafka 集群中的服务器节点，负责接收和存储消息 |
+| **Topic（主题）** | 消息的逻辑分类单位，类似数据库的表 |
+| **Partition（分区）** | Topic 的物理分区，每个分区存储在不同的 Broker 上 |
+| **Replica（副本）** | 分区的备份，提高容错性 |
+| **Producer（生产者）** | 向 Kafka 发送消息的客户端 |
+| **Consumer（消费者）** | 从 Kafka 读取消息的客户端 |
+| **Consumer Group（消费者组）** | 消费者组，多个消费者共同消费一个 Topic |
+| **Offset（偏移量）** | 消息在分区中的唯一序号 |
+| **Leader/Follower** | 分区的领导者（处理读写）和跟随者（同步数据） |
+| **ISR（In-Sync Replicas）** | 与 Leader 保持同步的副本集合 |
+
+---
+
+### 三、架构图
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      Kafka Cluster                          │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐       │
+│  │   Broker1  │  │   Broker2  │  │   Broker3  │       │
+│  │  (Leader)   │  │ (Follower) │  │ (Follower) │       │
+│  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘       │
+│         │                 │                 │               │
+│  ┌──────┴────────────────┴────────────────┴──────┐        │
+│  │              Topic: order-topic              │        │
+│  │  ┌─────────┐  ┌─────────┐  ┌─────────┐   │        │
+│  │  │Partition│  │Partition│  │Partition│   │        │
+│  │  │    0    │  │    1    │  │    2    │   │        │
+│  │  │  [0,1,2]│  │  [3,4,5]│  │  [6,7,8]│   │        │
+│  │  └─────────┘  └─────────┘  └─────────┘   │        │
+│  └───────────────────────────────────────────┘        │
+└─────────────────────────────────────────────────────────────┘
+        ↑                    ↑                    ↑
+   Producer             Producer             Producer
+        │                    │                    │
+        └────────────────────┼────────────────────┘
+                             │
+                    Topic: order-topic
+```
+
+---
+
+### 四、工作流程
+
+#### 1. 生产者发送消息流程
+
+```
+Producer → 分区策略(key/轮询) → 选择分区 → Leader Broker → 写入分区 → 返回 ACK
+```
+
+**分区策略**：
+- 有 key：按 `hash(key) % partitions` 路由，保证相同 key 的消息有序
+- 无 key：轮询分发到各分区
+
+**ACK 配置**：
+| 配置值 | 说明 | 可靠性 | 性能 |
+|-------|------|--------|------|
+| `acks=0` | 不等待响应 | 最低 | 最高 |
+| `acks=1` | Leader 写入后响应 | 中等 | 中等 |
+| `acks=all` | ISR 全部写入后响应 | 最高 | 最低 |
+
+#### 2. 消费者消费消息流程
+
+```
+Consumer → Consumer Group → 订阅 Topic → 分配 Partition → 拉取消息 → 提交 Offset
+```
+
+**消费者组规则**：
+- 每个 Partition 只能被同一个 Consumer Group 内的一个 Consumer 消费
+- 不同 Consumer Group 可同时消费同一消息（广播模式）
+
+---
+
+### 五、消费者组详解
+
+```
+Consumer Group A: [C1, C2] → Topic (4 Partitions)
+                    ↓
+              C1 → P0, P1
+              C2 → P2, P3
+
+Consumer Group B: [C3] → Topic (4 Partitions)
+                    ↓
+              C3 → P0, P1, P2, P3
+```
+
+**特点**：
+- 一个 Partition 只能被组内一个 Consumer 消费
+- Consumer 数量变化会触发 Rebalance
+- Rebalance 期间消费暂停
+
+---
+
+### 六、内部主题
+
+| 主题名 | 用途 |
+|--------|------|
+| `__consumer_offsets` | 存储消费者提交的 offset |
+| `__transaction_state` | 存储事务状态（幂等性生产者） |
+
+---
+
+### 七、常用命令速查
+
+#### 主题管理
+
+```bash
+# 创建主题（指定分区和副本因子）
+kafka-topics.sh --create \
+  --topic my-topic \
+  --bootstrap-server localhost:9092 \
+  --partitions 6 \
+  --replication-factor 3
+
+# 查看所有主题
+kafka-topics.sh --list --bootstrap-server localhost:9092
+
+# 查看主题详情
+kafka-topics.sh --describe --topic my-topic --bootstrap-server localhost:9092
+
+# 修改分区数（只能增加，不能减少）
+kafka-topics.sh --alter \
+  --topic my-topic \
+  --partitions 9 \
+  --bootstrap-server localhost:9092
+
+# 删除主题
+kafka-topics.sh --delete --topic my-topic --bootstrap-server localhost:9092
+```
+
+#### 生产者测试
+
+```bash
+# 发送消息
+kafka-console-producer.sh \
+  --topic my-topic \
+  --bootstrap-server localhost:9092
+
+# 带 key 发送
+kafka-console-producer.sh \
+  --topic my-topic \
+  --bootstrap-server localhost:9092 \
+  --property parse.key=true \
+  --property key.separator=:
+```
+
+#### 消费者测试
+
+```bash
+# 从头消费
+kafka-console-consumer.sh \
+  --topic my-topic \
+  --from-beginning \
+  --bootstrap-server localhost:9092
+
+# 指定消费者组
+kafka-console-consumer.sh \
+  --topic my-topic \
+  --group my-group \
+  --bootstrap-server localhost:9092
+
+# 显示消息 key
+kafka-console-consumer.sh \
+  --topic my-topic \
+  --from-beginning \
+  --property print.key=true \
+  --property key.separator=: \
+  --bootstrap-server localhost:9092
+```
+
+#### 消费者组管理
+
+```bash
+# 查看所有消费者组
+kafka-consumer-groups.sh --list --bootstrap-server localhost:9092
+
+# 查看消费者组详情
+kafka-consumer-groups.sh \
+  --describe \
+  --group my-group \
+  --bootstrap-server localhost:9092
+
+# 重置消费者 offset
+kafka-consumer-groups.sh \
+  --reset-offsets \
+  --to-earliest \
+  --topic my-topic \
+  --group my-group \
+  --execute \
+  --bootstrap-server localhost:9092
+```
+
+---
+
+### 八、常见问题排查
+
+#### 1. 消费者 lag 过大
+
+```bash
+# 查看消费者组 lag
+kafka-consumer-groups.sh \
+  --describe \
+  --group my-group \
+  --bootstrap-server localhost:9092
+```
+
+**原因**：
+- 消费者处理速度慢
+- 分区数量 > 消费者数量
+- 网络带宽不足
+
+**解决**：
+- 增加消费者数量（不超过分区数）
+- 优化消费者处理逻辑
+- 检查是否有批量处理优化空间
+
+#### 2. 副本不同步
+
+```bash
+# 查看分区详情
+kafka-topics.sh --describe --topic my-topic --bootstrap-server localhost:9092
+```
+
+**ISR 列表为空**：
+- 检查网络连通性
+- 检查 Broker 磁盘空间
+- 检查 `replica.lag.max.messages` 配置
+
+#### 3. 生产者发送失败
+
+```bash
+# 检查 Broker 是否正常
+kafka-broker-api-versions.sh --bootstrap-server localhost:9092
+```
+
+**常见错误**：
+- `TimeoutException`：Broker 负载高，增加 `timeout.ms`
+- `LeaderNotAvailableException`：Leader 正在选举，等待恢复
+- `TopicAuthorizationException`：没有权限
+
+---
+
+### 九、常用配置参数
+
+#### Broker 配置
+
+```ini
+# 基础配置
+listeners=PLAINTEXT://192.168.50.11:9092
+advertised.listeners=PLAINTEXT://192.168.50.11:9092
+log.dirs=/var/lib/kafka
+num.network.threads=8
+num.io.threads=16
+
+# 副本配置
+default.replication.factor=3
+min.insync.replicas=2
+
+# 存储配置
+log.retention.hours=168
+log.segment.bytes=1073741824
+log.retention.check.interval.ms=300000
+
+# 网络配置
+socket.send.buffer.bytes=102400
+socket.receive.buffer.bytes=102400
+```
+
+#### Producer 配置
+
+```ini
+acks=all
+retries=3
+batch.size=16384
+linger.ms=10
+buffer.memory=33554432
+compression.type=snappy
+```
+
+#### Consumer 配置
+
+```ini
+bootstrap.servers=localhost:9092
+group.id=my-group
+enable.auto.commit=true
+auto.commit.interval.ms=1000
+auto.offset.reset=earliest
+max.poll.records=500
+```
+
+---
+
 ## kafka的作用
 
 - 系统解耦
@@ -553,4 +866,219 @@ kafka-topics.sh --delete --topic my_topic --bootstrap - server localhost:9092
 222
 333
 ```
+
+---
+
+## 生产环境最佳实践
+
+### 一、主题规划
+
+```bash
+# 生产环境创建主题示例
+kafka-topics.sh --create \
+  --topic order-service \
+  --bootstrap-server kafka-1:9092,kafka-2:9092,kafka-3:9092 \
+  --partitions 12 \
+  --replication-factor 3 \
+  --config retention.ms=604800000 \
+  --config min.insync.replicas=2
+```
+
+**分区数规划原则**：
+- 分区数 = 消费者数量（保证并行消费）
+- 考虑未来扩展，预留 20-30% 余量
+- 单个 Broker 分区数建议不超过 200
+
+**副本因子选择**：
+- 测试环境：1
+- 生产环境：3（跨机架部署更佳）
+
+---
+
+### 二、性能调优
+
+#### Broker 端
+
+```ini
+# JVM 堆内存建议设置为 6GB
+# 编辑 kafka-start.sh:
+export KAFKA_HEAP_OPTS="-Xmx6g -Xms6g -XX:+UseG1GC"
+
+# 核心参数
+num.network.threads=8          # 网络线程数
+num.io.threads=16            # IO 线程数（建议 = CPU 核心数）
+log.retention.hours=72        # 日志保留时间
+log.segment.bytes=1073741824 # 日志段大小（1GB）
+```
+
+#### Producer 端
+
+```bash
+# 高吞吐配置
+acks=1
+compression.type=snappy
+batch.size=32768
+linger.ms=10
+buffer.memory=67108864
+retries=3
+```
+
+#### Consumer 端
+
+```ini
+fetch.min.bytes=1
+fetch.max.wait.ms=500
+max.poll.records=500
+session.timeout.ms=30000
+```
+
+---
+
+### 三、监控指标
+
+**关键指标**：
+| 指标 | 说明 | 告警阈值 |
+|------|------|----------|
+| `UnderReplicatedPartitions` | 不同步的分区数 | > 0 |
+| `IO.wait` | 磁盘 IO 等待 | > 20% |
+| `ConsumerLag` | 消费延迟 | > 10000 |
+| `ProduceRate` | 生产速率 | - |
+| `FetchRate` | 消费速率 | - |
+
+**JMX 监控示例**：
+```bash
+# 启用 JMX 端口
+export JMX_PORT=9999
+export KAFKA_JMX_OPTS="-Dcom.sun.management.jmxremote -Dcom.sun.management.jmxremote.port=9999 ..."
+```
+
+---
+
+### 四、安全配置
+
+#### SASL/PLAIN 认证
+
+```ini
+# server.properties
+listener.name.plaintext.plain.sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required \
+  username="admin" \
+  password="admin-secret";
+listener.name.plaintext.sasl.enabled.mechanisms=PLAIN
+```
+
+#### SSL 加密
+
+```ini
+listeners=SSL://localhost:9093
+ssl.keystore.location=/path/to/keystore.jks
+ssl.keystore.password=password
+ssl.key.password=password
+ssl.truststore.location=/path/to/truststore.jks
+ssl.truststore.password=password
+```
+
+---
+
+### 五、常见面试题
+
+#### Q1: Kafka 如何保证消息不丢失？
+
+**答**：从三个层面保证：
+
+1. **生产者层面**：配置 `acks=all`，确保消息写入 ISR 所有副本
+2. **Broker 层面**：合理设置 `replication.factor >= 3`，`min.insync.replicas >= 2`
+3. **消费者层面**：手动提交 offset，等处理完成后再提交
+
+```java
+// 生产者配置
+props.put("acks", "all");
+props.put("retries", 3);
+
+// 消费者配置
+props.put("enable.auto.commit", "false");
+// 手动提交
+consumer.commitSync();
+```
+
+#### Q2: Kafka 如何保证消息顺序？
+
+**答**：
+- **分区有序**：单个 Partition 内的消息有序
+- **全局有序**：创建主题时只设置 1 个分区
+- **业务有序**：使用相同的 key 路由到同一分区
+
+```java
+// 相同 key 的消息发送到同一分区
+producer.send(new ProducerRecord("topic", key, message));
+```
+
+#### Q3: Kafka vs RabbitMQ 的区别？
+
+| 维度 | Kafka | RabbitMQ |
+|------|-------|----------|
+| 架构 | 分区 + 副本 | 交换机 + 队列 |
+| 吞吐量 | 百万级/秒 | 万级/秒 |
+| 消息顺序 | 分区内有序 | 队列有序 |
+| 消息持久化 | 持久化到磁盘 | 可持久化 |
+| 延迟 | 毫秒级 | 微秒级 |
+| 适用场景 | 日志、大数据 | 业务消息 |
+
+#### Q4: 消费者组 Rebalance 是什么？
+
+**答**：当消费者组内成员变化（加入/离开）时，触发 Partition 重新分配的过程。
+
+**触发条件**：
+- Consumer 加入/离开
+- Consumer 长时间未发送心跳
+- 分区数量变化
+
+**优化方案**：
+```ini
+session.timeout.ms=30000
+heartbeat.interval.ms=10000
+max.poll.interval.ms=300000
+```
+
+#### Q5: 如何处理消息重复消费？
+
+**答**：消息重复消费通常由网络波动导致，可通过以下方案解决：
+
+1. **幂等性消费**：消费逻辑本身支持重复执行
+2. **去重表**：记录已处理消息的 ID
+3. **分布式锁**：使用 Redis 锁防止重复处理
+
+```java
+// 幂等性处理示例
+if (!processedIds.contains(messageId)) {
+    process(message);
+    processedIds.add(messageId);
+}
+```
+
+#### Q6: Kafka 的 ISR 机制是什么？
+
+**答**：ISR（In-Sync Replicas）是与 Leader 保持同步的副本集合。
+
+**判断标准**：副本的 `endOffset` 与 Leader 的 `endOffset` 差值小于 `replica.lag.max.messages`
+
+**作用**：
+- 只有 ISR 内的副本才有资格被选为新 Leader
+- `acks=all` 只保证消息写入 ISR
+
+```bash
+# 查看 ISR 情况
+kafka-topics.sh --describe --topic my-topic --bootstrap-server localhost:9092
+```
+
+---
+
+### 六、故障排查清单
+
+| 症状 | 可能原因 | 排查命令 |
+|------|----------|----------|
+| Producer 发送超时 | Broker 负载高、网络问题 | `kafka-topics.sh --describe` |
+| Consumer Lag 增大 | 消费者慢、分区少 | `kafka-consumer-groups.sh --describe` |
+| 分区不可用 | Leader 选举中、网络分区 | 检查 `UnderReplicatedPartitions` |
+| 磁盘使用率高 | 日志保留时间过长 | 检查 `log.dirs` 空间 |
+| 消息丢失 | acks 配置过低、副本不足 | 检查 `min.insync.replicas` |
 
